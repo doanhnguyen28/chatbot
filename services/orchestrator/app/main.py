@@ -1,0 +1,71 @@
+"""Orchestrator — tiêu thụ câu hỏi từ `chat.questions`, chạy graph 6 agent,
+đẩy câu trả lời vào `chat.answers` cho Chat Service."""
+import json
+import logging
+
+import pika
+
+from . import config
+from .graph import build_graph
+
+logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(levelname)s %(name)s: %(message)s")
+logger = logging.getLogger("orchestrator")
+
+graph = build_graph()
+
+
+def handle_question(ch, method, _props, body):
+    payload = json.loads(body)
+    conversation_id = payload["conversationId"]
+    logger.info("Nhận câu hỏi (conv=%s): %s", conversation_id, payload["question"][:100])
+
+    try:
+        final_state = graph.invoke({
+            "question": payload["question"],
+            "history": payload.get("history", []),
+            "summary": payload.get("summary", ""),
+            "user_id": payload.get("userId"),
+            "retry_count": 0,
+        })
+        answer_msg = {
+            "conversationId": conversation_id,
+            "answer": final_state.get("answer", "Xin lỗi, đã có lỗi xảy ra."),
+            "suggestions": final_state.get("suggestions", []),
+            "sources": [
+                {"fileName": c["fileName"], "chunkIndex": c["chunkIndex"], "score": c["score"]}
+                for c in (final_state.get("chunks") or [])[:3]
+            ] if final_state.get("route") != "chitchat" else [],
+            "summary": final_state.get("new_summary", ""),
+        }
+    except Exception:
+        logger.exception("Graph lỗi")
+        answer_msg = {
+            "conversationId": conversation_id,
+            "answer": "Xin lỗi, hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.",
+            "suggestions": [],
+            "sources": [],
+        }
+
+    ch.basic_publish(
+        exchange="",
+        routing_key=config.ANSWERS_QUEUE,
+        body=json.dumps(answer_msg, ensure_ascii=False),
+        properties=pika.BasicProperties(delivery_mode=2),
+    )
+    ch.basic_ack(delivery_tag=method.delivery_tag)
+
+
+def main():
+    params = pika.URLParameters(config.RABBITMQ_URL)
+    connection = pika.BlockingConnection(params)
+    channel = connection.channel()
+    channel.queue_declare(queue=config.QUESTIONS_QUEUE, durable=True)
+    channel.queue_declare(queue=config.ANSWERS_QUEUE, durable=True)
+    channel.basic_qos(prefetch_count=1)
+    channel.basic_consume(queue=config.QUESTIONS_QUEUE, on_message_callback=handle_question)
+    logger.info("Orchestrator sẵn sàng — graph 6 agent đã compile")
+    channel.start_consuming()
+
+
+if __name__ == "__main__":
+    main()

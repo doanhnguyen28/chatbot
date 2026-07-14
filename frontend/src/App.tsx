@@ -1,0 +1,26 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useAuth } from "./context/AuthContext";
+import AuthCallback from "./pages/AuthCallback";
+import Chat from "./pages/Chat";
+import Documents from "./pages/Documents";
+import Login from "./pages/Login";
+import Register from "./pages/Register";
+
+function Protected({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="grid h-screen place-items-center text-muted">Đang tải…</div>;
+  return user ? <>{children}</> : <Navigate to="/login" replace />;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/" element={<Protected><Chat /></Protected>} />
+      <Route path="/documents" element={<Protected><Documents /></Protected>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
