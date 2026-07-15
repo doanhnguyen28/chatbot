@@ -21,6 +21,13 @@ router.post("/", upload.single("file"), async (req, res) => {
   if (!ALLOWED.includes(ext))
     return res.status(StatusCodes.UNSUPPORTED_MEDIA_TYPE).json({ message: `Chỉ hỗ trợ: ${ALLOWED.join(", ")}` });
 
+  const isAdmin = req.user.role === "admin";
+  const conversationId = isAdmin ? undefined : req.body.conversationId;
+  if (!isAdmin && !conversationId) {
+    return res.status(StatusCodes.BAD_REQUEST).json({ message: "Cần chọn cuộc hội thoại để đính kèm tài liệu" });
+  }
+  const scope = isAdmin ? "global" : "private";
+
   const fileName = Buffer.from(req.file.originalname, "latin1").toString("utf8");
   const objectKey = `${req.user.sub}/${crypto.randomUUID()}${ext}`;
 
@@ -35,17 +42,28 @@ router.post("/", upload.single("file"), async (req, res) => {
     mimeType: req.file.mimetype,
     size: req.file.size,
     status: "processing",
+    scope,
+    conversationId,
   });
 
   // Giao việc cho Document Processor qua RabbitMQ
-  publishProcessJob({ docId: doc.id, objectKey, fileName, userId: req.user.sub });
+  publishProcessJob({
+    docId: doc.id,
+    objectKey,
+    fileName,
+    userId: req.user.sub,
+    scope,
+    conversationId,
+  });
 
   res.status(StatusCodes.CREATED).json(doc);
 });
 
-// GET /api/documents — liệt kê
+// GET /api/documents — liệt kê (lọc theo conversationId nếu có, dùng cho khung chat)
 router.get("/", async (req, res) => {
-  const docs = await Document.find({ userId: req.user.sub }).sort({ createdAt: -1 });
+  const query = { userId: req.user.sub };
+  if (req.query.conversationId) query.conversationId = req.query.conversationId;
+  const docs = await Document.find(query).sort({ createdAt: -1 });
   res.json(docs);
 });
 

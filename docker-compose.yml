@@ -12,6 +12,17 @@ services:
       interval: 10s
       retries: 5
 
+  # DB riêng cho metadata tài liệu (tách khỏi mongodb dùng cho users/conversations)
+  documents-db:
+    image: mongo:7
+    container_name: documents-db
+    ports: ["27018:27017"]
+    volumes: [documents_db_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      retries: 5
+
   mongo-express:
     image: mongo-express:1-20-alpine3.19
     container_name: mongo-express
@@ -90,13 +101,13 @@ services:
     env_file: .env
     environment:
       PORT: 3001
-      MONGO_URI: mongodb://mongodb:27017/chatbot
+      MONGO_URI: mongodb://documents-db:27017/document_catalog
       RABBITMQ_URL: amqp://rabbitmq:5672
       MINIO_ENDPOINT: minio
       MINIO_PORT: 9000
     ports: ["3001:3001"]
     depends_on:
-      mongodb: { condition: service_healthy }
+      documents-db: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
 
   document-processor:
@@ -107,8 +118,9 @@ services:
       RABBITMQ_URL: amqp://rabbitmq:5672
       MINIO_ENDPOINT: minio:9000
       WEAVIATE_HOST: weaviate
-      MONGO_URI: mongodb://mongodb:27017/chatbot
+      MONGO_URI: mongodb://documents-db:27017/document_catalog
     depends_on:
+      documents-db: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     volumes: [hf_cache:/root/.cache]
 
@@ -140,6 +152,7 @@ services:
 
 volumes:
   mongo_data:
+  documents_db_data:
   weaviate_data:
   minio_data:
   hf_cache:

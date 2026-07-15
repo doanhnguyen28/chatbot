@@ -25,6 +25,7 @@ def handle_question(ch, method, _props, body):
             "history": payload.get("history", []),
             "summary": payload.get("summary", ""),
             "user_id": payload.get("userId"),
+            "conversation_id": payload.get("conversationId"),
             "retry_count": 0,
         })
         answer_msg = {

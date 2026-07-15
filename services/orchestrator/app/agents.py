@@ -63,7 +63,9 @@ def searcher(state: AgentState) -> AgentState:
     """Ưu tiên nạp toàn văn tài liệu nếu đủ nhỏ (deepseek-v4-flash có context 1M token) —
     tránh mọi lỗi thiếu/cắt do retrieval theo chunk. Nếu tài liệu quá lớn, quay về
     hybrid search + re-rank như cũ."""
-    docs = get_full_documents(state.get("user_id"))
+    user_id = state.get("user_id")
+    conversation_id = state.get("conversation_id")
+    docs = get_full_documents(user_id, conversation_id)
     total_chars = sum(len(d["text"]) for d in docs)
     if docs and total_chars <= config.FULL_DOC_CHAR_BUDGET:
         state["chunks"] = [
@@ -81,7 +83,7 @@ def searcher(state: AgentState) -> AgentState:
 
     all_chunks = list(state.get("chunks") or [])
     for q in queries:
-        all_chunks.extend(hybrid_search(q, user_id=state.get("user_id")))
+        all_chunks.extend(hybrid_search(q, user_id=user_id, conversation_id=conversation_id))
 
     state["chunks"] = rerank(state["question"], all_chunks, top_k=config.TOP_K + 2)
     logger.info("[Searcher] tìm được %d chunk sau re-rank", len(state["chunks"]))

@@ -1,6 +1,9 @@
 import { jwtVerify } from "jose";
 
-const SECRET_KEY = new TextEncoder().encode(process.env.JWT_SECRET || "dev-secret");
+if (!process.env.JWT_SECRET) {
+  throw new Error("Thiếu biến môi trường JWT_SECRET");
+}
+const SECRET_KEY = new TextEncoder().encode(process.env.JWT_SECRET);
 
 export async function verifyToken(token) {
   const { payload } = await jwtVerify(token, SECRET_KEY);

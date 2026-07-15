@@ -15,4 +15,5 @@ TOP_K = 15               # số chunk lấy mỗi sub-query khi phải retrieval
 
 # deepseek-v4-flash có context 1M token -> ưu tiên nạp toàn văn tài liệu thay vì
 # retrieval theo chunk nếu tổng kích thước nằm trong ngưỡng này (đơn vị: ký tự).
-FULL_DOC_CHAR_BUDGET = 300_000
+# 800K ký tự tiếng Việt ~ 300-400K token, vẫn trong giới hạn 1M của model.
+FULL_DOC_CHAR_BUDGET = 800_000

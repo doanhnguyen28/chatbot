@@ -1,6 +1,9 @@
 import { SignJWT, jwtVerify } from "jose";
 
-const SECRET_KEY = new TextEncoder().encode(process.env.JWT_SECRET || "dev-secret");
+if (!process.env.JWT_SECRET) {
+  throw new Error("Thiếu biến môi trường JWT_SECRET");
+}
+const SECRET_KEY = new TextEncoder().encode(process.env.JWT_SECRET);
 const EXPIRES_DAYS = 7;
 
 export async function signToken(payload) {

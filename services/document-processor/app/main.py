@@ -36,7 +36,9 @@ ensure_collection(weaviate_client)
 
 def process_document(job: dict):
     doc_id, object_key, file_name, user_id = job["docId"], job["objectKey"], job["fileName"], job["userId"]
-    logger.info("Xử lý tài liệu %s (%s)", file_name, doc_id)
+    scope = job.get("scope", "global")
+    conversation_id = job.get("conversationId")
+    logger.info("Xử lý tài liệu %s (%s) scope=%s", file_name, doc_id, scope)
 
     try:
         resp = minio_client.get_object(config.MINIO_BUCKET, object_key)
@@ -49,7 +51,7 @@ def process_document(job: dict):
             raise ValueError("Không trích xuất được nội dung")
 
         vectors = embedder.encode(chunks, normalize_embeddings=True, show_progress_bar=False)
-        insert_chunks(weaviate_client, doc_id, file_name, user_id, chunks, vectors)
+        insert_chunks(weaviate_client, doc_id, file_name, user_id, chunks, vectors, scope, conversation_id)
 
         mongo.documents.update_one(
             {"_id": ObjectId(doc_id)},

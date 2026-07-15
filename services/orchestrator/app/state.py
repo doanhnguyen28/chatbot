@@ -15,6 +15,7 @@ class AgentState(TypedDict, total=False):
     history: list[dict]        # [{role, content}]
     summary: str               # tóm tắt hội thoại trước đó
     user_id: str
+    conversation_id: str
 
     # ① Receptionist
     route: Literal["chitchat", "knowledge"]

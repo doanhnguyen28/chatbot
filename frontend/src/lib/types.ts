@@ -2,6 +2,7 @@ export interface User {
   id: string;
   email: string;
   name: string;
+  role: "user" | "admin";
 }
 
 export interface Conversation {
@@ -32,5 +33,7 @@ export interface Doc {
   size: number;
   status: "uploaded" | "processing" | "indexed" | "failed";
   chunkCount: number;
+  scope: "global" | "private";
+  conversationId?: string;
   createdAt: string;
 }

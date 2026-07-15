@@ -14,23 +14,43 @@ def get_client() -> weaviate.WeaviateClient:
 
 
 def ensure_collection(client: weaviate.WeaviateClient):
-    if client.collections.exists(WEAVIATE_COLLECTION):
+    properties = [
+        Property(name="text", data_type=DataType.TEXT),
+        Property(name="docId", data_type=DataType.TEXT),
+        Property(name="fileName", data_type=DataType.TEXT),
+        Property(name="userId", data_type=DataType.TEXT),
+        Property(name="chunkIndex", data_type=DataType.INT),
+        Property(name="scope", data_type=DataType.TEXT),
+        Property(name="conversationId", data_type=DataType.TEXT),
+    ]
+    if not client.collections.exists(WEAVIATE_COLLECTION):
+        client.collections.create(
+            name=WEAVIATE_COLLECTION,
+            vectorizer_config=Configure.Vectorizer.none(),  # tự cung cấp vector
+            properties=properties,
+        )
+        logger.info("Đã tạo collection %s", WEAVIATE_COLLECTION)
         return
-    client.collections.create(
-        name=WEAVIATE_COLLECTION,
-        vectorizer_config=Configure.Vectorizer.none(),  # tự cung cấp vector
-        properties=[
-            Property(name="text", data_type=DataType.TEXT),
-            Property(name="docId", data_type=DataType.TEXT),
-            Property(name="fileName", data_type=DataType.TEXT),
-            Property(name="userId", data_type=DataType.TEXT),
-            Property(name="chunkIndex", data_type=DataType.INT),
-        ],
-    )
-    logger.info("Đã tạo collection %s", WEAVIATE_COLLECTION)
+
+    # Collection đã tồn tại từ trước khi có scope/conversationId -> bổ sung property còn thiếu
+    collection = client.collections.get(WEAVIATE_COLLECTION)
+    existing = {p.name for p in collection.config.get().properties}
+    for prop in properties:
+        if prop.name not in existing:
+            collection.config.add_property(prop)
+            logger.info("Đã thêm property '%s' vào collection %s", prop.name, WEAVIATE_COLLECTION)
 
 
-def insert_chunks(client, doc_id: str, file_name: str, user_id: str, chunks: list[str], vectors):
+def insert_chunks(
+    client,
+    doc_id: str,
+    file_name: str,
+    user_id: str,
+    chunks: list[str],
+    vectors,
+    scope: str = "global",
+    conversation_id: str | None = None,
+):
     collection = client.collections.get(WEAVIATE_COLLECTION)
     with collection.batch.dynamic() as batch:
         for i, (chunk, vec) in enumerate(zip(chunks, vectors)):
@@ -41,6 +61,8 @@ def insert_chunks(client, doc_id: str, file_name: str, user_id: str, chunks: lis
                     "fileName": file_name,
                     "userId": user_id,
                     "chunkIndex": i,
+                    "scope": scope,
+                    "conversationId": conversation_id or "",
                 },
                 vector=vec.tolist(),
             )

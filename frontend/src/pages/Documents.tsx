@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
+import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import type { Doc } from "../lib/types";
 
@@ -13,6 +14,8 @@ const statusLabel: Record<Doc["status"], { text: string; cls: string }> = {
 };
 
 export default function Documents() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [docs, setDocs] = useState<Doc[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -54,27 +57,33 @@ export default function Documents() {
       <div className="flex items-center justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-brand">Kho tri thức</p>
-          <h1 className="mt-1 text-2xl font-bold">Tài liệu sản phẩm</h1>
+          <h1 className="mt-1 text-2xl font-bold">{isAdmin ? "Tài liệu dùng chung (toàn hệ thống)" : "Tài liệu của tôi"}</h1>
         </div>
         <Link to="/"><Button variant="outline">← Quay lại chat</Button></Link>
       </div>
 
-      <Card className="mt-6 p-6">
-        <input
-          ref={fileRef}
-          type="file"
-          accept=".pdf,.docx,.doc,.txt,.md"
-          className="hidden"
-          onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
-        />
-        <div className="rounded-xl border-2 border-dashed border-line p-8 text-center">
-          <p className="text-sm text-muted">Hỗ trợ PDF, DOCX, TXT, MD — tối đa 50 MB</p>
-          <Button onClick={() => fileRef.current?.click()} disabled={uploading} className="mt-3">
-            {uploading ? "Đang tải lên…" : "Chọn tài liệu"}
-          </Button>
-          {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-        </div>
-      </Card>
+      {isAdmin ? (
+        <Card className="mt-6 p-6">
+          <input
+            ref={fileRef}
+            type="file"
+            accept=".pdf,.docx,.doc,.txt,.md"
+            className="hidden"
+            onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])}
+          />
+          <div className="rounded-xl border-2 border-dashed border-line p-8 text-center">
+            <p className="text-sm text-muted">Hỗ trợ PDF, DOCX, TXT, MD — tối đa 50 MB. Tài liệu admin nạp sẽ dùng chung cho mọi cuộc trò chuyện.</p>
+            <Button onClick={() => fileRef.current?.click()} disabled={uploading} className="mt-3">
+              {uploading ? "Đang tải lên…" : "Chọn tài liệu"}
+            </Button>
+            {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
+          </div>
+        </Card>
+      ) : (
+        <Card className="mt-6 p-6 text-center text-sm text-muted">
+          Tài liệu riêng chỉ dùng được trong 1 cuộc hội thoại — hãy dùng nút 📎 ngay trong khung chat để đính kèm.
+        </Card>
+      )}
 
       <div className="mt-6 space-y-3">
         {docs.length === 0 && (

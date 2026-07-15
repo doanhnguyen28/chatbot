@@ -47,8 +47,8 @@ router.post("/verify-otp", async (req, res) => {
   user.otpExpiresAt = undefined;
   await user.save();
 
-  const token = await signToken({ sub: user.id, email: user.email, name: user.name });
-  res.json({ token, user: { id: user.id, email: user.email, name: user.name } });
+  const token = await signToken({ sub: user.id, email: user.email, name: user.name, role: user.role });
+  res.json({ token, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
 });
 
 // POST /api/auth/login
@@ -60,13 +60,13 @@ router.post("/login", async (req, res) => {
   if (!user.isVerified)
     return res.status(StatusCodes.FORBIDDEN).json({ message: "Tài khoản chưa xác thực OTP" });
 
-  const token = await signToken({ sub: user.id, email: user.email, name: user.name });
-  res.json({ token, user: { id: user.id, email: user.email, name: user.name } });
+  const token = await signToken({ sub: user.id, email: user.email, name: user.name, role: user.role });
+  res.json({ token, user: { id: user.id, email: user.email, name: user.name, role: user.role } });
 });
 
 // GET /api/auth/me
 router.get("/me", requireAuth, (req, res) => {
-  res.json({ user: { id: req.user.sub, email: req.user.email, name: req.user.name } });
+  res.json({ user: { id: req.user.sub, email: req.user.email, name: req.user.name, role: req.user.role } });
 });
 
 // ---- Google OAuth 2.0 ----
@@ -76,7 +76,7 @@ router.get(
   "/google/callback",
   passport.authenticate("google", { session: false, failureRedirect: "/login?error=google" }),
   async (req, res) => {
-    const token = await signToken({ sub: req.user.id, email: req.user.email, name: req.user.name });
+    const token = await signToken({ sub: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role });
     // Redirect về frontend kèm token
     res.redirect(`/auth/callback?token=${token}`);
   }

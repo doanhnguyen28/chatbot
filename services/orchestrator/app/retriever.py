@@ -29,7 +29,29 @@ def get_client() -> weaviate.WeaviateClient:
     return _client
 
 
-def hybrid_search(query: str, user_id: str | None = None, top_k: int = TOP_K) -> list[dict]:
+def _scope_filter(user_id: str | None, conversation_id: str | None):
+    """Chunk truy vấn được nếu: scope=global (admin nạp, dùng chung cho mọi người),
+    HOẶC scope=private thuộc đúng user + đúng conversation hiện tại (user thường nạp,
+    chỉ hỏi được trong đúng đoạn chat đã đính kèm)."""
+    global_f = Filter.by_property("scope").equal("global")
+    if user_id and conversation_id:
+        private_f = Filter.all_of(
+            [
+                Filter.by_property("scope").equal("private"),
+                Filter.by_property("userId").equal(user_id),
+                Filter.by_property("conversationId").equal(conversation_id),
+            ]
+        )
+        return Filter.any_of([global_f, private_f])
+    return global_f
+
+
+def hybrid_search(
+    query: str,
+    user_id: str | None = None,
+    conversation_id: str | None = None,
+    top_k: int = TOP_K,
+) -> list[dict]:
     """Hybrid = BM25 (từ khóa) + vector (ngữ nghĩa), alpha=0.4 nghiêng nhẹ về từ khóa."""
     client = get_client()
     if not client.collections.exists(WEAVIATE_COLLECTION):
@@ -38,7 +60,7 @@ def hybrid_search(query: str, user_id: str | None = None, top_k: int = TOP_K) ->
     collection = client.collections.get(WEAVIATE_COLLECTION)
     vector = get_embedder().encode(query, normalize_embeddings=True).tolist()
 
-    filters = Filter.by_property("userId").equal(user_id) if user_id else None
+    filters = _scope_filter(user_id, conversation_id)
     result = collection.query.hybrid(
         query=query,
         vector=vector,
@@ -58,7 +80,7 @@ def hybrid_search(query: str, user_id: str | None = None, top_k: int = TOP_K) ->
     ]
 
 
-def get_full_documents(user_id: str | None = None) -> list[dict]:
+def get_full_documents(user_id: str | None = None, conversation_id: str | None = None) -> list[dict]:
     """Lấy toàn văn từng tài liệu (nối các chunk theo đúng thứ tự chunkIndex).
 
     Dùng khi tổng kích thước tài liệu đủ nhỏ để nạp thẳng vào context của LLM
@@ -69,7 +91,7 @@ def get_full_documents(user_id: str | None = None) -> list[dict]:
         return []
 
     collection = client.collections.get(WEAVIATE_COLLECTION)
-    filters = Filter.by_property("userId").equal(user_id) if user_id else None
+    filters = _scope_filter(user_id, conversation_id)
     objects = collection.query.fetch_objects(filters=filters, limit=10000).objects
 
     by_file: dict[str, list[tuple[int, str]]] = {}

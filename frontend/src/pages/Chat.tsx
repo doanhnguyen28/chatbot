@@ -5,7 +5,7 @@ import { Input } from "../components/ui/input";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import { getSocket } from "../lib/socket";
-import type { Conversation, Message } from "../lib/types";
+import type { Conversation, Doc, Message } from "../lib/types";
 
 export default function Chat() {
   const { user, logout } = useAuth();
@@ -14,7 +14,10 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [attachedDocs, setAttachedDocs] = useState<Doc[]>([]);
+  const [uploading, setUploading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   // ----- Danh sách hội thoại -----
   useEffect(() => {
@@ -48,6 +51,40 @@ export default function Chat() {
     getSocket().emit("join_conversation", activeId);
     setTyping(false);
   }, [activeId]);
+
+  // ----- Tài liệu đính kèm riêng của hội thoại hiện tại -----
+  const loadAttachedDocs = (conversationId: string) => {
+    api.get<Doc[]>("/documents", { params: { conversationId } }).then((r) => setAttachedDocs(r.data));
+  };
+
+  useEffect(() => {
+    if (!activeId) return setAttachedDocs([]);
+    loadAttachedDocs(activeId);
+  }, [activeId]);
+
+  // Còn tài liệu đang xử lý -> poll để cập nhật trạng thái khi backend xong
+  useEffect(() => {
+    if (!activeId || !attachedDocs.some((d) => d.status === "processing" || d.status === "uploaded")) return;
+    const timer = setInterval(() => loadAttachedDocs(activeId), 3000);
+    return () => clearInterval(timer);
+  }, [activeId, attachedDocs]);
+
+  const attachFile = async (file: File) => {
+    if (!activeId) return;
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("conversationId", activeId);
+      await api.post("/documents", form);
+      loadAttachedDocs(activeId);
+    } catch (err: any) {
+      alert(err.response?.data?.message || "Đính kèm tài liệu thất bại");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -172,9 +209,39 @@ export default function Chat() {
           </div>
         )}
 
+        {/* Tài liệu đính kèm riêng của hội thoại (chỉ user thường — admin quản lý qua trang Tài liệu) */}
+        {user?.role !== "admin" && activeId && attachedDocs.length > 0 && (
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-1.5 px-6 pb-2">
+            {attachedDocs.map((d) => (
+              <span key={d._id} className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs text-brand-dark">
+                📎 {d.fileName}{d.status === "processing" && " (đang xử lý…)"}
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Ô nhập */}
         <div className="border-t border-line bg-surface p-4">
           <div className="mx-auto flex max-w-3xl gap-2">
+            {user?.role !== "admin" && (
+              <>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept=".pdf,.docx,.doc,.txt,.md"
+                  className="hidden"
+                  onChange={(e) => e.target.files?.[0] && attachFile(e.target.files[0])}
+                />
+                <Button
+                  variant="outline"
+                  onClick={() => fileRef.current?.click()}
+                  disabled={!activeId || uploading}
+                  title="Đính kèm tài liệu vào cuộc hội thoại này"
+                >
+                  {uploading ? "…" : "📎"}
+                </Button>
+              </>
+            )}
             <Input
               placeholder={activeId ? "Nhập câu hỏi về sản phẩm…" : "Hãy tạo hội thoại mới trước"}
               value={input}
