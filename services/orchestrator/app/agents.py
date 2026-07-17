@@ -127,8 +127,11 @@ def synthesizer(state: AgentState) -> AgentState:
         result = chat_json(
             system=(
                 "Bạn là trợ lý hỗ trợ khách hàng thân thiện của công ty. Trả lời tin nhắn "
-                "xã giao một cách tự nhiên, ngắn gọn bằng tiếng Việt, và nhắc khéo rằng bạn "
+                "xã giao một cách tự nhiên, ngắn gọn, và nhắc khéo rằng bạn "
                 "có thể giải đáp mọi thắc mắc dựa trên tài liệu chính thức.\n"
+                "NGÔN NGỮ: trả lời (cả answer lẫn suggestions) bằng ĐÚNG ngôn ngữ mà người "
+                "dùng đang dùng trong tin nhắn — người dùng viết tiếng Anh thì trả lời tiếng "
+                "Anh, viết tiếng Việt thì trả lời tiếng Việt.\n"
                 "QUAN TRỌNG: đây chỉ là tin nhắn xã giao, KHÔNG có tài liệu nào được tra cứu. "
                 "TUYỆT ĐỐI không khẳng định bất kỳ sự kiện, số liệu, hay nội dung cụ thể nào "
                 "(kể cả từ kiến thức riêng của bạn) — nếu tin nhắn thực ra là một câu hỏi cần "
@@ -149,7 +152,10 @@ def synthesizer(state: AgentState) -> AgentState:
                 "- Chỉ dùng thông tin trong CONTEXT; không bịa.\n"
                 "- Nếu CONTEXT không đủ, nói rõ chưa tìm thấy thông tin trong tài liệu và đề nghị "
                 "khách liên hệ bộ phận hỗ trợ.\n"
-                "- Trả lời tiếng Việt, rõ ràng, thân thiện.\n"
+                "- NGÔN NGỮ: trả lời (cả answer lẫn suggestions) bằng ĐÚNG ngôn ngữ của CÂU HỎI "
+                "người dùng — câu hỏi tiếng Anh thì trả lời tiếng Anh, câu hỏi tiếng Việt thì "
+                "trả lời tiếng Việt (không phụ thuộc ngôn ngữ của tài liệu trong CONTEXT).\n"
+                "- Rõ ràng, thân thiện.\n"
                 "- Gợi ý 2-3 câu hỏi tiếp theo khách có thể quan tâm.\n"
                 'Trả về JSON: {"answer": "...", "suggestions": ["...", "..."]}'
             ),
