@@ -16,6 +16,9 @@ export default function Chat() {
   const [typing, setTyping] = useState(false);
   const [attachedDocs, setAttachedDocs] = useState<Doc[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -36,11 +39,16 @@ export default function Chat() {
       if (msg.role === "assistant") setTyping(false);
     };
     const onTyping = () => setTyping(true);
+    const onConvUpdated = ({ _id, title }: { _id: string; title: string }) => {
+      setConversations((prev) => prev.map((c) => (c._id === _id ? { ...c, title } : c)));
+    };
     socket.on("new_message", onNew);
     socket.on("bot_typing", onTyping);
+    socket.on("conversation_updated", onConvUpdated);
     return () => {
       socket.off("new_message", onNew);
       socket.off("bot_typing", onTyping);
+      socket.off("conversation_updated", onConvUpdated);
     };
   }, [activeId]);
 
@@ -113,6 +121,28 @@ export default function Chat() {
     }
   };
 
+  // Sắp xếp: ghim lên đầu, giữ nguyên thứ tự tương đối còn lại
+  const sortConvs = (list: Conversation[]) =>
+    [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+  const togglePin = async (id: string, pinned: boolean) => {
+    const res = await api.patch<Conversation>(`/conversations/${id}`, { pinned: !pinned });
+    setConversations((prev) => sortConvs(prev.map((c) => (c._id === id ? res.data : c))));
+  };
+
+  const startRename = (c: Conversation) => {
+    setRenamingId(c._id);
+    setRenameText(c.title);
+  };
+
+  const saveRename = async (id: string) => {
+    const title = renameText.trim();
+    setRenamingId(null);
+    if (!title) return;
+    const res = await api.patch<Conversation>(`/conversations/${id}`, { title });
+    setConversations((prev) => prev.map((c) => (c._id === id ? res.data : c)));
+  };
+
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
 
   return (
@@ -130,17 +160,40 @@ export default function Chat() {
           {conversations.map((c) => (
             <div
               key={c._id}
-              className={`group flex cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-sm ${
+              className={`group flex cursor-pointer items-center gap-1 rounded-lg px-3 py-2 text-sm ${
                 c._id === activeId ? "bg-brand-soft font-medium text-brand-dark" : "hover:bg-paper"
               }`}
-              onClick={() => setActiveId(c._id)}
+              onClick={() => renamingId !== c._id && setActiveId(c._id)}
             >
-              <span className="truncate">{c.title}</span>
+              {c.pinned && <span className="shrink-0 text-xs text-brand" title="Đã ghim">📌</span>}
+              {renamingId === c._id ? (
+                <input
+                  autoFocus
+                  value={renameText}
+                  onChange={(e) => setRenameText(e.target.value)}
+                  onBlur={() => saveRename(c._id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveRename(c._id);
+                    if (e.key === "Escape") setRenamingId(null);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="min-w-0 flex-1 rounded border border-brand bg-surface px-1 py-0.5 text-sm outline-none"
+                />
+              ) : (
+                <span className="flex-1 truncate">{c.title}</span>
+              )}
               <button
-                onClick={(e) => { e.stopPropagation(); removeConversation(c._id); }}
-                className="hidden text-muted hover:text-red-600 group-hover:block"
-                aria-label="Xóa hội thoại"
-              >✕</button>
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMenu(menu?.id === c._id ? null : { id: c._id, x: r.right, y: r.bottom });
+                }}
+                className={`shrink-0 rounded px-1 text-muted hover:text-ink ${
+                  menu?.id === c._id ? "flex" : "hidden group-hover:flex"
+                }`}
+                aria-label="Tùy chọn"
+                title="Tùy chọn"
+              >⋯</button>
             </div>
           ))}
         </nav>
@@ -170,16 +223,6 @@ export default function Chat() {
                   }`}
                 >
                   {m.content}
-                  {/* Nguồn tài liệu */}
-                  {m.sources && m.sources.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-1.5 border-t border-line pt-2">
-                      {m.sources.map((s, i) => (
-                        <span key={i} className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs text-brand-dark">
-                          📄 {s.fileName} · đoạn {s.chunkIndex}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
             ))}
@@ -253,6 +296,34 @@ export default function Chat() {
           </div>
         </div>
       </main>
+
+      {/* Menu tùy chọn cho hội thoại (ghim / đổi tên / xóa) */}
+      {menu && (() => {
+        const c = conversations.find((x) => x._id === menu.id);
+        if (!c) return null;
+        return (
+          <>
+            <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />
+            <div
+              className="fixed z-40 w-40 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg"
+              style={{ top: menu.y + 4, left: Math.max(8, menu.x - 160) }}
+            >
+              <button
+                onClick={() => { togglePin(c._id, !!c.pinned); setMenu(null); }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-paper"
+              >{c.pinned ? "📌 Bỏ ghim" : "📍 Ghim"}</button>
+              <button
+                onClick={() => { startRename(c); setMenu(null); }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-paper"
+              >✏️ Đổi tên</button>
+              <button
+                onClick={() => { removeConversation(c._id); setMenu(null); }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-paper"
+              >✕ Xóa</button>
+            </div>
+          </>
+        );
+      })()}
     </div>
   );
 }

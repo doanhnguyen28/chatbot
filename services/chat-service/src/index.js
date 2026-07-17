@@ -46,11 +46,6 @@ io.on("connection", (socket) => {
       if (!conv) return socket.emit("error_message", { message: "Hội thoại không tồn tại" });
 
       const userMsg = await Message.create({ conversationId, role: "user", content });
-      // Đặt tiêu đề từ câu hỏi đầu tiên
-      if (conv.title === "Hội thoại mới") {
-        conv.title = content.slice(0, 60);
-        await conv.save();
-      }
       io.to(`conv:${conversationId}`).emit("new_message", userMsg);
 
       // Lấy lịch sử gần nhất làm ngữ cảnh cho Orchestrator
@@ -62,6 +57,8 @@ io.on("connection", (socket) => {
         question: content,
         summary: conv.summary,
         history: history.reverse().map((m) => ({ role: m.role, content: m.content })),
+        // Tin nhắn đầu tiên -> yêu cầu Orchestrator để LLM tự đặt tên hội thoại
+        needTitle: conv.title === "Hội thoại mới",
       });
       io.to(`conv:${conversationId}`).emit("bot_typing", { conversationId });
     } catch (err) {
@@ -76,9 +73,18 @@ async function start() {
   await connectRabbitMQ();
 
   // Nhận câu trả lời từ Orchestrator -> lưu DB -> đẩy realtime
-  consumeAnswers(async ({ conversationId, answer, sources = [], suggestions = [], summary }) => {
+  consumeAnswers(async ({ conversationId, answer, sources = [], suggestions = [], summary, title }) => {
     const botMsg = await Message.create({ conversationId, role: "assistant", content: answer, sources, suggestions });
     if (summary) await Conversation.updateOne({ _id: conversationId }, { summary });
+    // Áp dụng tiêu đề do LLM sinh — chỉ khi hội thoại vẫn còn tên mặc định (user chưa tự đổi)
+    if (title) {
+      const conv = await Conversation.findOneAndUpdate(
+        { _id: conversationId, title: "Hội thoại mới" },
+        { $set: { title } },
+        { new: true }
+      );
+      if (conv) io.to(`conv:${conversationId}`).emit("conversation_updated", { _id: conversationId, title: conv.title });
+    }
     io.to(`conv:${conversationId}`).emit("new_message", botMsg);
   });
 

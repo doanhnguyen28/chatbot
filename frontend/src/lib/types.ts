@@ -8,6 +8,7 @@ export interface User {
 export interface Conversation {
   _id: string;
   title: string;
+  pinned?: boolean;
   updatedAt: string;
 }
 

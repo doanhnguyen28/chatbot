@@ -7,11 +7,30 @@ import pika
 
 from . import config
 from .graph import build_graph
+from .llm import chat
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("orchestrator")
 
 graph = build_graph()
+
+
+def generate_title(question: str, answer: str) -> str:
+    """Sinh tiêu đề ngắn gọn cho hội thoại từ câu hỏi đầu tiên (dùng cho tin nhắn đầu)."""
+    try:
+        title = chat(
+            system=(
+                "Đặt một tiêu đề NGẮN GỌN (tối đa 6 từ) cho cuộc hội thoại dựa trên câu hỏi "
+                "đầu tiên của người dùng. Chỉ trả về tiêu đề, không dấu ngoặc kép, không giải "
+                "thích. Dùng cùng ngôn ngữ với câu hỏi."
+            ),
+            user=f"Câu hỏi: {question}\nCâu trả lời: {answer[:300]}",
+            temperature=0.3,
+        )
+        return title.strip().strip('"').strip()[:100]
+    except Exception:
+        logger.exception("Sinh tiêu đề lỗi")
+        return ""
 
 
 def handle_question(ch, method, _props, body):
@@ -28,9 +47,10 @@ def handle_question(ch, method, _props, body):
             "conversation_id": payload.get("conversationId"),
             "retry_count": 0,
         })
+        answer = final_state.get("answer", "Xin lỗi, đã có lỗi xảy ra.")
         answer_msg = {
             "conversationId": conversation_id,
-            "answer": final_state.get("answer", "Xin lỗi, đã có lỗi xảy ra."),
+            "answer": answer,
             "suggestions": final_state.get("suggestions", []),
             "sources": [
                 {"fileName": c["fileName"], "chunkIndex": c["chunkIndex"], "score": c["score"]}
@@ -38,6 +58,9 @@ def handle_question(ch, method, _props, body):
             ] if final_state.get("route") != "chitchat" else [],
             "summary": final_state.get("new_summary", ""),
         }
+        # Tin nhắn đầu tiên -> để LLM tự đặt tên hội thoại
+        if payload.get("needTitle"):
+            answer_msg["title"] = generate_title(payload["question"], answer)
     except Exception:
         logger.exception("Graph lỗi")
         answer_msg = {
