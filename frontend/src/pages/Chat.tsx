@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useAuth } from "../context/AuthContext";
@@ -11,29 +11,36 @@ import type { Conversation, Doc, Message } from "../lib/types";
 export default function Chat() {
   const { user, logout } = useAuth();
   const { theme, toggle } = useTheme();
+  // Hội thoại đang mở lấy từ URL: "/" = chat mới, "/c/<id>" = mở hội thoại đó
+  const { id: routeId } = useParams();
+  const navigate = useNavigate();
+  const activeId = routeId ?? null;
+  const openConversation = (id: string) => navigate(`/c/${id}`);
+
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [progress, setProgress] = useState("");
   const [attachedDocs, setAttachedDocs] = useState<Doc[]>([]);
   const [uploading, setUploading] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  // Hiệu ứng gõ chữ cho câu trả lời vừa nhận
+  const [streamId, setStreamId] = useState<string | null>(null);
+  const [shown, setShown] = useState(0);
   const [search, setSearch] = useState("");
   const [userMenu, setUserMenu] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const skipLoadRef = useRef<string | null>(null);
 
-  // ----- Danh sách hội thoại -----
+  // ----- Danh sách hội thoại (KHÔNG tự mở hội thoại cũ — vào trang là màn hình chat mới) -----
   useEffect(() => {
-    api.get<Conversation[]>("/conversations").then((r) => {
-      setConversations(r.data);
-      if (r.data[0]) setActiveId(r.data[0]._id);
-    });
+    api.get<Conversation[]>("/conversations").then((r) => setConversations(r.data));
   }, []);
 
   // ----- Socket.IO -----
@@ -42,28 +49,54 @@ export default function Chat() {
     const onNew = (msg: Message) => {
       if (msg.conversationId !== activeId) return;
       setMessages((prev) => [...prev, msg]);
-      if (msg.role === "assistant") setTyping(false);
+      if (msg.role === "assistant") {
+        setTyping(false);
+        setProgress("");
+        // chỉ tin nhắn vừa tới mới chạy hiệu ứng gõ (lịch sử tải lại thì hiện luôn)
+        setStreamId(msg._id);
+        setShown(0);
+      }
     };
     const onTyping = () => setTyping(true);
+    const onProgress = ({ conversationId, stage }: { conversationId: string; stage: string }) => {
+      if (conversationId === activeId) setProgress(stage);
+    };
     const onConvUpdated = ({ _id, title }: { _id: string; title: string }) => {
       setConversations((prev) => prev.map((c) => (c._id === _id ? { ...c, title } : c)));
     };
     socket.on("new_message", onNew);
     socket.on("bot_typing", onTyping);
+    socket.on("bot_progress", onProgress);
     socket.on("conversation_updated", onConvUpdated);
     return () => {
       socket.off("new_message", onNew);
       socket.off("bot_typing", onTyping);
+      socket.off("bot_progress", onProgress);
       socket.off("conversation_updated", onConvUpdated);
     };
   }, [activeId]);
 
   // ----- Đổi hội thoại -> load messages + join room -----
   useEffect(() => {
-    if (!activeId) return;
-    api.get<Message[]>(`/conversations/${activeId}/messages`).then((r) => setMessages(r.data));
+    setStreamId(null); // đổi hội thoại -> dừng hiệu ứng gõ đang chạy
+    setProgress("");
+    if (!activeId) {
+      setMessages([]);
+      setTyping(false);
+      return;
+    }
     getSocket().emit("join_conversation", activeId);
     setTyping(false);
+    // Hội thoại vừa được tạo từ tin nhắn đầu tiên: chắc chắn rỗng, bỏ qua fetch để
+    // không ghi đè mất tin nhắn vừa gửi (tránh đua giữa GET và sự kiện socket).
+    if (skipLoadRef.current === activeId) {
+      skipLoadRef.current = null;
+      return;
+    }
+    api
+      .get<Message[]>(`/conversations/${activeId}/messages`)
+      .then((r) => setMessages(r.data))
+      .catch(() => navigate("/", { replace: true })); // mã hội thoại sai / không thuộc user
   }, [activeId]);
 
   // ----- Tài liệu đính kèm riêng của hội thoại hiện tại -----
@@ -84,14 +117,14 @@ export default function Chat() {
   }, [activeId, attachedDocs]);
 
   const attachFile = async (file: File) => {
-    if (!activeId) return;
     setUploading(true);
     try {
+      const convId = await ensureConversation();
       const form = new FormData();
       form.append("file", file);
-      form.append("conversationId", activeId);
+      form.append("conversationId", convId);
       await api.post("/documents", form);
-      loadAttachedDocs(activeId);
+      loadAttachedDocs(convId);
     } catch (err: any) {
       alert(err.response?.data?.message || "Đính kèm tài liệu thất bại");
     } finally {
@@ -100,9 +133,21 @@ export default function Chat() {
     }
   };
 
+  // Hiện dần từng đoạn ký tự — cả câu trả lời mất ~6s bất kể dài ngắn
+  useEffect(() => {
+    if (!streamId) return;
+    const msg = messages.find((m) => m._id === streamId);
+    if (!msg) return setStreamId(null);
+    const total = msg.content.length;
+    if (shown >= total) return setStreamId(null);
+    const step = Math.max(2, Math.ceil(total / 400));
+    const timer = setTimeout(() => setShown((s) => Math.min(total, s + step)), 16);
+    return () => clearTimeout(timer);
+  }, [streamId, shown, messages]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, typing]);
+  }, [messages, typing, shown]);
 
   // Ô nhập tự giãn theo nội dung
   useEffect(() => {
@@ -112,26 +157,41 @@ export default function Chat() {
     ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
   }, [input]);
 
-  const newConversation = async () => {
-    const res = await api.post<Conversation>("/conversations");
-    setConversations((prev) => [res.data, ...prev]);
-    setActiveId(res.data._id);
+  // Về màn hình chat mới — hội thoại chỉ được tạo khi gửi tin nhắn đầu tiên
+  // (không tạo sẵn bản ghi rỗng như trước).
+  const newChat = () => {
     setMessages([]);
+    setInput("");
+    setTyping(false);
+    navigate("/");
   };
 
-  const send = (text?: string) => {
+  const ensureConversation = async (): Promise<string> => {
+    if (activeId) return activeId;
+    const res = await api.post<Conversation>("/conversations");
+    skipLoadRef.current = res.data._id;
+    setConversations((prev) => [res.data, ...prev]);
+    setMessages([]);
+    getSocket().emit("join_conversation", res.data._id);
+    // replace: nút Back sẽ về trang trước chứ không kẹt ở màn hình chat mới
+    navigate(`/c/${res.data._id}`, { replace: true });
+    return res.data._id;
+  };
+
+  const send = async (text?: string) => {
     const content = (text ?? input).trim();
-    if (!content || !activeId) return;
-    getSocket().emit("send_message", { conversationId: activeId, content });
+    if (!content) return;
     setInput("");
+    const convId = await ensureConversation();
+    getSocket().emit("send_message", { conversationId: convId, content });
   };
 
   const removeConversation = async (id: string) => {
     await api.delete(`/conversations/${id}`);
     setConversations((prev) => prev.filter((c) => c._id !== id));
     if (activeId === id) {
-      setActiveId(null);
       setMessages([]);
+      navigate("/");
     }
   };
 
@@ -180,7 +240,7 @@ export default function Chat() {
             title="Ẩn thanh bên"
           >☰</button>
           <button
-            onClick={newConversation}
+            onClick={newChat}
             className="rounded-lg p-2 text-muted hover:bg-brand-soft"
             title="Hội thoại mới"
           >✚</button>
@@ -208,7 +268,7 @@ export default function Chat() {
               className={`group flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ${
                 c._id === activeId ? "bg-brand-soft font-medium" : "hover:bg-brand-soft/60"
               }`}
-              onClick={() => renamingId !== c._id && setActiveId(c._id)}
+              onClick={() => renamingId !== c._id && openConversation(c._id)}
             >
               {c.pinned && <span className="shrink-0 text-[11px]" title="Đã ghim">📌</span>}
               {renamingId === c._id ? (
@@ -297,7 +357,7 @@ export default function Chat() {
                 title="Hiện thanh bên"
               >☰</button>
               <button
-                onClick={newConversation}
+                onClick={newChat}
                 className="rounded-lg p-2 text-muted hover:bg-brand-soft"
                 title="Hội thoại mới"
               >✚</button>
@@ -308,27 +368,17 @@ export default function Chat() {
 
         {/* Danh sách tin nhắn */}
         <div className="chat-scroll flex-1 overflow-y-auto">
-          {!activeId ? (
+          {messages.length === 0 && !typing ? (
             <div className="grid h-full place-items-center px-6 text-center">
               <div>
                 <p className="text-2xl font-semibold">Tôi có thể giúp gì cho bạn?</p>
                 <p className="mt-2 text-sm text-muted">
-                  Tạo hội thoại mới để bắt đầu hỏi về tài liệu.
+                  Hỏi bất cứ điều gì về tài liệu, hoặc đính kèm một file để bắt đầu.
                 </p>
-                <button
-                  onClick={newConversation}
-                  className="mt-5 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-brand-fg hover:bg-brand-dark"
-                >
-                  Hội thoại mới
-                </button>
               </div>
             </div>
           ) : (
             <div className="mx-auto w-full max-w-3xl px-4 py-6">
-              {messages.length === 0 && !typing && (
-                <p className="py-16 text-center text-2xl font-semibold">Tôi có thể giúp gì cho bạn?</p>
-              )}
-
               {messages.map((m) =>
                 m.role === "user" ? (
                   <div key={m._id} className="mb-6 flex justify-end">
@@ -342,7 +392,12 @@ export default function Chat() {
                       ✦
                     </span>
                     <div className="md min-w-0 flex-1">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {streamId === m._id ? m.content.slice(0, shown) : m.content}
+                      </ReactMarkdown>
+                      {streamId === m._id && (
+                        <span className="ml-0.5 inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-ink align-middle" />
+                      )}
                     </div>
                   </div>
                 )
@@ -353,10 +408,13 @@ export default function Chat() {
                   <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line text-xs">
                     ✦
                   </span>
-                  <div className="flex items-center gap-1 pt-2">
-                    <span className="dot h-2 w-2 rounded-full bg-muted" />
-                    <span className="dot h-2 w-2 rounded-full bg-muted" />
-                    <span className="dot h-2 w-2 rounded-full bg-muted" />
+                  <div className="flex items-center gap-2 pt-1.5">
+                    {progress && <span className="animate-pulse text-sm text-muted">{progress}</span>}
+                    <span className="flex items-center gap-1">
+                      <span className="dot h-2 w-2 rounded-full bg-muted" />
+                      <span className="dot h-2 w-2 rounded-full bg-muted" />
+                      <span className="dot h-2 w-2 rounded-full bg-muted" />
+                    </span>
                   </div>
                 </div>
               )}
@@ -366,7 +424,7 @@ export default function Chat() {
         </div>
 
         {/* Gợi ý câu hỏi tiếp theo */}
-        {lastAssistant?.suggestions && lastAssistant.suggestions.length > 0 && !typing && (
+        {lastAssistant?.suggestions && lastAssistant.suggestions.length > 0 && !typing && !streamId && (
           <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-2 px-4 pb-2">
             {lastAssistant.suggestions.map((s, i) => (
               <button
@@ -409,7 +467,7 @@ export default function Chat() {
               />
               <button
                 onClick={() => fileRef.current?.click()}
-                disabled={!activeId || uploading}
+                disabled={uploading}
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted hover:bg-brand-soft disabled:opacity-40"
                 title="Đính kèm tài liệu"
               >
@@ -419,8 +477,7 @@ export default function Chat() {
                 ref={taRef}
                 rows={1}
                 value={input}
-                disabled={!activeId}
-                placeholder={activeId ? "Nhắn tin cho trợ lý…" : "Hãy tạo hội thoại mới trước"}
+                placeholder="Nhắn tin cho trợ lý…"
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -432,7 +489,7 @@ export default function Chat() {
               />
               <button
                 onClick={() => send()}
-                disabled={!activeId || !input.trim()}
+                disabled={!input.trim()}
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-brand-fg hover:bg-brand-dark disabled:opacity-30"
                 title="Gửi"
               >

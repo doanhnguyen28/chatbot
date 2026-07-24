@@ -6,7 +6,7 @@ START -> Receptionist -> Analyst -> Searcher -> Validator -> Synthesizer -> Summ
 """
 import logging
 
-from . import config
+from . import config, progress
 from .llm import chat, chat_json
 from .retriever import get_full_documents, hybrid_search, rerank
 from .state import AgentState
@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 # ---------- ① Receptionist ----------
 def receptionist(state: AgentState) -> AgentState:
     """Phân loại chitchat vs câu hỏi cần tra tài liệu, chấm độ rõ ràng."""
+    progress.emit("Đang đọc câu hỏi…")
     result = chat_json(
         system=(
             "Bạn là lễ tân của chatbot hỗ trợ khách hàng, chuyên trả lời dựa trên tài liệu "
@@ -41,6 +42,7 @@ def receptionist(state: AgentState) -> AgentState:
 # ---------- ② Analyst ----------
 def analyst(state: AgentState) -> AgentState:
     """Phân tích ý định, tách câu hỏi phức tạp thành các sub-query."""
+    progress.emit("Đang phân tích câu hỏi…")
     result = chat_json(
         system=(
             "Bạn là chuyên viên phân tích câu hỏi. Tách câu hỏi của khách hàng thành "
@@ -63,6 +65,7 @@ def searcher(state: AgentState) -> AgentState:
     """Ưu tiên nạp toàn văn tài liệu nếu đủ nhỏ (deepseek-v4-flash có context 1M token) —
     tránh mọi lỗi thiếu/cắt do retrieval theo chunk. Nếu tài liệu quá lớn, quay về
     hybrid search + re-rank như cũ."""
+    progress.emit("Đang tìm trong tài liệu…")
     user_id = state.get("user_id")
     conversation_id = state.get("conversation_id")
     docs = get_full_documents(user_id, conversation_id)
@@ -95,6 +98,7 @@ def validator(state: AgentState) -> AgentState:
     """Kiểm tra context đã đủ trả lời chưa; thiếu thì yêu cầu Searcher tìm lại.
 
     Bỏ qua khi Searcher đã nạp toàn văn tài liệu — không có gì để "tìm lại" thêm."""
+    progress.emit("Đang kiểm tra thông tin…")
     state["retry_count"] = state.get("retry_count", 0) + 1
     if state.get("full_doc_mode"):
         state["is_sufficient"] = True
@@ -123,6 +127,7 @@ def validator(state: AgentState) -> AgentState:
 # ---------- ⑤ Synthesizer ----------
 def synthesizer(state: AgentState) -> AgentState:
     """Tổng hợp câu trả lời cuối + gợi ý câu hỏi tiếp theo."""
+    progress.emit("Đang tổng hợp câu trả lời…")
     if state.get("route") == "chitchat":
         result = chat_json(
             system=(

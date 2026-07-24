@@ -19,6 +19,8 @@ export default function App() {
       <Route path="/register" element={<Register />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/" element={<Protected><Chat /></Protected>} />
+      {/* /c/<id> — mở đúng đoạn chat theo URL (giống ChatGPT) */}
+      <Route path="/c/:id" element={<Protected><Chat /></Protected>} />
       <Route path="/documents" element={<Protected><Documents /></Protected>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

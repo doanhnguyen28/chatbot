@@ -73,7 +73,12 @@ async function start() {
   await connectRabbitMQ();
 
   // Nhận câu trả lời từ Orchestrator -> lưu DB -> đẩy realtime
-  consumeAnswers(async ({ conversationId, answer, sources = [], suggestions = [], summary, title }) => {
+  consumeAnswers(async ({ type, stage, conversationId, answer, sources = [], suggestions = [], summary, title }) => {
+    // Mốc tiến độ của các agent — chỉ đẩy realtime, không lưu DB
+    if (type === "progress") {
+      io.to(`conv:${conversationId}`).emit("bot_progress", { conversationId, stage });
+      return;
+    }
     const botMsg = await Message.create({ conversationId, role: "assistant", content: answer, sources, suggestions });
     if (summary) await Conversation.updateOne({ _id: conversationId }, { summary });
     // Áp dụng tiêu đề do LLM sinh — chỉ khi hội thoại vẫn còn tên mặc định (user chưa tự đổi)

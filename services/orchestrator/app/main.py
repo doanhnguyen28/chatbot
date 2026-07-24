@@ -5,7 +5,7 @@ import logging
 
 import pika
 
-from . import config
+from . import config, progress
 from .graph import build_graph
 from .llm import chat
 
@@ -37,6 +37,7 @@ def handle_question(ch, method, _props, body):
     payload = json.loads(body)
     conversation_id = payload["conversationId"]
     logger.info("Nhận câu hỏi (conv=%s): %s", conversation_id, payload["question"][:100])
+    progress.set_context(ch, conversation_id)
 
     try:
         final_state = graph.invoke({
@@ -69,6 +70,8 @@ def handle_question(ch, method, _props, body):
             "suggestions": [],
             "sources": [],
         }
+    finally:
+        progress.clear_context()
 
     ch.basic_publish(
         exchange="",
