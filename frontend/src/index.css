@@ -2,10 +2,64 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---- Bảng màu trung tính kiểu ChatGPT (giá trị RGB, không kèm rgb()) ---- */
+:root {
+  --c-ink: 13 13 13;
+  --c-paper: 255 255 255;
+  --c-surface: 247 247 248;
+  --c-line: 227 227 227;
+  --c-muted: 141 141 141;
+  --c-sidebar: 249 249 249;
+  --c-brand: 13 13 13;
+  --c-brand-dark: 45 45 45;
+  --c-brand-soft: 240 240 240;
+  --c-brand-fg: 255 255 255;
+}
+
+.dark {
+  --c-ink: 236 236 236;
+  --c-paper: 33 33 33;
+  --c-surface: 48 48 48;
+  --c-line: 66 66 66;
+  --c-muted: 160 160 160;
+  --c-sidebar: 23 23 23;
+  --c-brand: 255 255 255;
+  --c-brand-dark: 225 225 225;
+  --c-brand-soft: 60 60 60;
+  --c-brand-fg: 13 13 13;
+}
+
 body {
   @apply bg-paper text-ink font-sans antialiased;
 }
 
-/* Thanh cuộn gọn cho khung chat */
+/* Thanh cuộn gọn */
 .chat-scroll::-webkit-scrollbar { width: 6px; }
 .chat-scroll::-webkit-scrollbar-thumb { @apply bg-line rounded-full; }
+.chat-scroll::-webkit-scrollbar-track { background: transparent; }
+
+/* ---- Markdown trong câu trả lời của bot ---- */
+.md { @apply text-[15px] leading-7; }
+.md > * + * { @apply mt-4; }
+.md h1 { @apply mt-6 text-xl font-semibold; }
+.md h2 { @apply mt-6 text-lg font-semibold; }
+.md h3 { @apply mt-5 text-base font-semibold; }
+.md p { @apply whitespace-pre-wrap; }
+.md ul { @apply list-disc space-y-1.5 pl-6; }
+.md ol { @apply list-decimal space-y-1.5 pl-6; }
+.md li > p { @apply my-0; }
+.md strong { @apply font-semibold; }
+.md a { @apply underline underline-offset-2; }
+.md blockquote { @apply border-l-2 border-line pl-4 text-muted; }
+.md code { @apply rounded bg-brand-soft px-1.5 py-0.5 text-[13px]; }
+.md pre { @apply overflow-x-auto rounded-xl bg-brand-soft p-4; }
+.md pre code { @apply bg-transparent p-0 text-[13px]; }
+.md table { @apply w-full border-collapse text-sm; }
+.md th, .md td { @apply border border-line px-3 py-1.5 text-left; }
+.md hr { @apply border-line; }
+
+/* Chấm "đang trả lời" */
+@keyframes blink { 0%, 80%, 100% { opacity: 0.2 } 40% { opacity: 1 } }
+.dot { animation: blink 1.4s infinite both; }
+.dot:nth-child(2) { animation-delay: 0.2s; }
+.dot:nth-child(3) { animation-delay: 0.4s; }

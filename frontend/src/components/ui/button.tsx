@@ -3,7 +3,7 @@ import { ButtonHTMLAttributes } from "react";
 type Variant = "default" | "outline" | "ghost";
 
 const styles: Record<Variant, string> = {
-  default: "bg-brand text-white hover:bg-brand-dark",
+  default: "bg-brand text-brand-fg hover:bg-brand-dark",
   outline: "border border-line bg-surface hover:bg-brand-soft",
   ghost: "hover:bg-brand-soft",
 };

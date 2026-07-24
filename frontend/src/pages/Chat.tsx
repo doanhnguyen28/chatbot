@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
 import { getSocket } from "../lib/socket";
 import type { Conversation, Doc, Message } from "../lib/types";
 
 export default function Chat() {
   const { user, logout } = useAuth();
+  const { theme, toggle } = useTheme();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -19,8 +21,12 @@ export default function Chat() {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [search, setSearch] = useState("");
+  const [userMenu, setUserMenu] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const taRef = useRef<HTMLTextAreaElement>(null);
 
   // ----- Danh sách hội thoại -----
   useEffect(() => {
@@ -98,6 +104,14 @@ export default function Chat() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, typing]);
 
+  // Ô nhập tự giãn theo nội dung
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+  }, [input]);
+
   const newConversation = async () => {
     const res = await api.post<Conversation>("/conversations");
     setConversations((prev) => [res.data, ...prev]);
@@ -143,29 +157,60 @@ export default function Chat() {
     setConversations((prev) => prev.map((c) => (c._id === id ? res.data : c)));
   };
 
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? conversations.filter((c) => c.title.toLowerCase().includes(q)) : conversations;
+  }, [conversations, search]);
+
+  const activeConv = conversations.find((c) => c._id === activeId);
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
 
   return (
-    <div className="flex h-screen">
-      {/* ---- Sidebar ---- */}
-      <aside className="flex w-72 shrink-0 flex-col border-r border-line bg-surface">
-        <div className="border-b border-line p-4">
-          <p className="text-xs font-semibold uppercase tracking-widest text-brand">Trợ lý tài liệu</p>
-          <p className="mt-1 truncate text-sm text-muted">{user?.name}</p>
+    <div className="flex h-screen bg-paper text-ink">
+      {/* ---------- Sidebar ---------- */}
+      <aside
+        className={`flex shrink-0 flex-col overflow-hidden bg-sidebar transition-all duration-200 ${
+          sidebarOpen ? "w-64 border-r border-line" : "w-0"
+        }`}
+      >
+        <div className="flex items-center justify-between p-2">
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="rounded-lg p-2 text-muted hover:bg-brand-soft"
+            title="Ẩn thanh bên"
+          >☰</button>
+          <button
+            onClick={newConversation}
+            className="rounded-lg p-2 text-muted hover:bg-brand-soft"
+            title="Hội thoại mới"
+          >✚</button>
         </div>
-        <div className="p-3">
-          <Button onClick={newConversation} className="w-full">+ Hội thoại mới</Button>
+
+        {/* Tìm kiếm hội thoại */}
+        <div className="px-2 pb-2">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Tìm hội thoại…"
+            className="w-full rounded-lg border border-line bg-paper px-3 py-1.5 text-sm placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-brand/40"
+          />
         </div>
-        <nav className="chat-scroll flex-1 space-y-1 overflow-y-auto px-3">
-          {conversations.map((c) => (
+
+        <nav className="chat-scroll flex-1 space-y-0.5 overflow-y-auto px-2">
+          {filtered.length === 0 && (
+            <p className="px-3 py-4 text-center text-xs text-muted">
+              {search ? "Không tìm thấy hội thoại" : "Chưa có hội thoại nào"}
+            </p>
+          )}
+          {filtered.map((c) => (
             <div
               key={c._id}
-              className={`group flex cursor-pointer items-center gap-1 rounded-lg px-3 py-2 text-sm ${
-                c._id === activeId ? "bg-brand-soft font-medium text-brand-dark" : "hover:bg-paper"
+              className={`group flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm ${
+                c._id === activeId ? "bg-brand-soft font-medium" : "hover:bg-brand-soft/60"
               }`}
               onClick={() => renamingId !== c._id && setActiveId(c._id)}
             >
-              {c.pinned && <span className="shrink-0 text-xs text-brand" title="Đã ghim">📌</span>}
+              {c.pinned && <span className="shrink-0 text-[11px]" title="Đã ghim">📌</span>}
               {renamingId === c._id ? (
                 <input
                   autoFocus
@@ -177,7 +222,7 @@ export default function Chat() {
                     if (e.key === "Escape") setRenamingId(null);
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className="min-w-0 flex-1 rounded border border-brand bg-surface px-1 py-0.5 text-sm outline-none"
+                  className="min-w-0 flex-1 rounded border border-line bg-paper px-1 py-0.5 text-sm outline-none"
                 />
               ) : (
                 <span className="flex-1 truncate">{c.title}</span>
@@ -189,62 +234,145 @@ export default function Chat() {
                   setMenu(menu?.id === c._id ? null : { id: c._id, x: r.right, y: r.bottom });
                 }}
                 className={`shrink-0 rounded px-1 text-muted hover:text-ink ${
-                  menu?.id === c._id ? "flex" : "hidden group-hover:flex"
+                  menu?.id === c._id ? "block" : "hidden group-hover:block"
                 }`}
-                aria-label="Tùy chọn"
                 title="Tùy chọn"
               >⋯</button>
             </div>
           ))}
         </nav>
-        <div className="space-y-2 border-t border-line p-3">
-          <Link to="/documents"><Button variant="outline" className="w-full">📄 Quản lý tài liệu</Button></Link>
-          <Button variant="ghost" onClick={logout} className="w-full text-muted">Đăng xuất</Button>
+
+        {/* Thông tin người dùng */}
+        <div className="relative border-t border-line p-2">
+          <button
+            onClick={() => setUserMenu((v) => !v)}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-brand-soft"
+          >
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-brand-fg">
+              {(user?.name || "?").charAt(0).toUpperCase()}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm">{user?.name}</span>
+              <span className="block truncate text-xs text-muted">
+                {user?.role === "admin" ? "Quản trị viên" : "Người dùng"}
+              </span>
+            </span>
+          </button>
+
+          {userMenu && (
+            <>
+              <div className="fixed inset-0 z-30" onClick={() => setUserMenu(false)} />
+              <div className="absolute bottom-14 left-2 right-2 z-40 overflow-hidden rounded-xl border border-line bg-paper py-1 shadow-lg">
+                <p className="truncate px-3 py-2 text-xs text-muted">{user?.email}</p>
+                <Link to="/documents" className="block px-3 py-2 text-sm hover:bg-brand-soft">
+                  📄 Quản lý tài liệu
+                </Link>
+                <button
+                  onClick={() => { toggle(); setUserMenu(false); }}
+                  className="block w-full px-3 py-2 text-left text-sm hover:bg-brand-soft"
+                >
+                  {theme === "dark" ? "☀️ Giao diện sáng" : "🌙 Giao diện tối"}
+                </button>
+                <button
+                  onClick={logout}
+                  className="block w-full px-3 py-2 text-left text-sm text-red-500 hover:bg-brand-soft"
+                >
+                  Đăng xuất
+                </button>
+              </div>
+            </>
+          )}
         </div>
       </aside>
 
-      {/* ---- Khung chat ---- */}
-      <main className="flex flex-1 flex-col">
-        <div className="chat-scroll flex-1 overflow-y-auto p-6">
-          {!activeId && (
-            <div className="grid h-full place-items-center text-center text-muted">
+      {/* ---------- Khung chat ---------- */}
+      <main className="flex min-w-0 flex-1 flex-col">
+        {/* Header */}
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-3">
+          {!sidebarOpen && (
+            <>
+              <button
+                onClick={() => setSidebarOpen(true)}
+                className="rounded-lg p-2 text-muted hover:bg-brand-soft"
+                title="Hiện thanh bên"
+              >☰</button>
+              <button
+                onClick={newConversation}
+                className="rounded-lg p-2 text-muted hover:bg-brand-soft"
+                title="Hội thoại mới"
+              >✚</button>
+            </>
+          )}
+          <h1 className="truncate text-sm font-medium">{activeConv?.title || "Trợ lý tài liệu"}</h1>
+        </header>
+
+        {/* Danh sách tin nhắn */}
+        <div className="chat-scroll flex-1 overflow-y-auto">
+          {!activeId ? (
+            <div className="grid h-full place-items-center px-6 text-center">
               <div>
-                <p className="text-lg font-medium text-ink">Xin chào 👋</p>
-                <p className="mt-1 text-sm">Tạo hội thoại mới để bắt đầu hỏi về tài liệu sản phẩm.</p>
+                <p className="text-2xl font-semibold">Tôi có thể giúp gì cho bạn?</p>
+                <p className="mt-2 text-sm text-muted">
+                  Tạo hội thoại mới để bắt đầu hỏi về tài liệu.
+                </p>
+                <button
+                  onClick={newConversation}
+                  className="mt-5 rounded-full bg-brand px-5 py-2.5 text-sm font-medium text-brand-fg hover:bg-brand-dark"
+                >
+                  Hội thoại mới
+                </button>
               </div>
             </div>
+          ) : (
+            <div className="mx-auto w-full max-w-3xl px-4 py-6">
+              {messages.length === 0 && !typing && (
+                <p className="py-16 text-center text-2xl font-semibold">Tôi có thể giúp gì cho bạn?</p>
+              )}
+
+              {messages.map((m) =>
+                m.role === "user" ? (
+                  <div key={m._id} className="mb-6 flex justify-end">
+                    <div className="max-w-[80%] whitespace-pre-wrap rounded-3xl bg-brand-soft px-4 py-2.5 text-[15px] leading-7">
+                      {m.content}
+                    </div>
+                  </div>
+                ) : (
+                  <div key={m._id} className="mb-6 flex gap-3">
+                    <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line text-xs">
+                      ✦
+                    </span>
+                    <div className="md min-w-0 flex-1">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                    </div>
+                  </div>
+                )
+              )}
+
+              {typing && (
+                <div className="mb-6 flex gap-3">
+                  <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line text-xs">
+                    ✦
+                  </span>
+                  <div className="flex items-center gap-1 pt-2">
+                    <span className="dot h-2 w-2 rounded-full bg-muted" />
+                    <span className="dot h-2 w-2 rounded-full bg-muted" />
+                    <span className="dot h-2 w-2 rounded-full bg-muted" />
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
           )}
-          <div className="mx-auto max-w-3xl space-y-4">
-            {messages.map((m) => (
-              <div key={m._id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div
-                  className={`max-w-[80%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                    m.role === "user" ? "bg-brand text-white" : "border border-line bg-surface"
-                  }`}
-                >
-                  {m.content}
-                </div>
-              </div>
-            ))}
-            {typing && (
-              <div className="flex justify-start">
-                <div className="rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-muted">
-                  Đang tra cứu tài liệu…
-                </div>
-              </div>
-            )}
-            <div ref={bottomRef} />
-          </div>
         </div>
 
         {/* Gợi ý câu hỏi tiếp theo */}
         {lastAssistant?.suggestions && lastAssistant.suggestions.length > 0 && !typing && (
-          <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-2 px-6 pb-2">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-2 px-4 pb-2">
             {lastAssistant.suggestions.map((s, i) => (
               <button
                 key={i}
                 onClick={() => send(s)}
-                className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-muted transition-colors hover:border-brand hover:text-brand"
+                className="rounded-full border border-line px-3 py-1.5 text-xs text-muted transition-colors hover:bg-brand-soft hover:text-ink"
               >
                 {s}
               </button>
@@ -252,47 +380,68 @@ export default function Chat() {
           </div>
         )}
 
-        {/* Tài liệu đính kèm riêng của hội thoại (chỉ user thường — admin quản lý qua trang Tài liệu) */}
-        {user?.role !== "admin" && activeId && attachedDocs.length > 0 && (
-          <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-1.5 px-6 pb-2">
+        {/* Tài liệu đã đính kèm trong hội thoại */}
+        {activeId && attachedDocs.length > 0 && (
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap gap-1.5 px-4 pb-2">
             {attachedDocs.map((d) => (
-              <span key={d._id} className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs text-brand-dark">
-                📎 {d.fileName}{d.status === "processing" && " (đang xử lý…)"}
+              <span
+                key={d._id}
+                className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted"
+              >
+                📎 {d.fileName}
+                {(d.status === "processing" || d.status === "uploaded") && " (đang xử lý…)"}
+                {d.status === "failed" && " (lỗi)"}
               </span>
             ))}
           </div>
         )}
 
-        {/* Ô nhập */}
-        <div className="border-t border-line bg-surface p-4">
-          <div className="mx-auto flex max-w-3xl gap-2">
-            {user?.role !== "admin" && (
-              <>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".pdf,.docx,.doc,.txt,.md"
-                  className="hidden"
-                  onChange={(e) => e.target.files?.[0] && attachFile(e.target.files[0])}
-                />
-                <Button
-                  variant="outline"
-                  onClick={() => fileRef.current?.click()}
-                  disabled={!activeId || uploading}
-                  title="Đính kèm tài liệu vào cuộc hội thoại này"
-                >
-                  {uploading ? "…" : "📎"}
-                </Button>
-              </>
-            )}
-            <Input
-              placeholder={activeId ? "Nhập câu hỏi về sản phẩm…" : "Hãy tạo hội thoại mới trước"}
-              value={input}
-              disabled={!activeId}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && send()}
-            />
-            <Button onClick={() => send()} disabled={!activeId || !input.trim()}>Gửi</Button>
+        {/* Ô nhập kiểu ChatGPT */}
+        <div className="px-4 pb-4">
+          <div className="mx-auto w-full max-w-3xl">
+            <div className="flex items-end gap-2 rounded-3xl border border-line bg-surface px-3 py-2 shadow-sm focus-within:border-muted">
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".pdf,.docx,.doc,.txt,.md"
+                className="hidden"
+                onChange={(e) => e.target.files?.[0] && attachFile(e.target.files[0])}
+              />
+              <button
+                onClick={() => fileRef.current?.click()}
+                disabled={!activeId || uploading}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted hover:bg-brand-soft disabled:opacity-40"
+                title="Đính kèm tài liệu"
+              >
+                {uploading ? "…" : "📎"}
+              </button>
+              <textarea
+                ref={taRef}
+                rows={1}
+                value={input}
+                disabled={!activeId}
+                placeholder={activeId ? "Nhắn tin cho trợ lý…" : "Hãy tạo hội thoại mới trước"}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                className="chat-scroll max-h-[200px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 outline-none placeholder:text-muted"
+              />
+              <button
+                onClick={() => send()}
+                disabled={!activeId || !input.trim()}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-brand-fg hover:bg-brand-dark disabled:opacity-30"
+                title="Gửi"
+              >
+                ↑
+              </button>
+            </div>
+            <p className="mt-2 text-center text-[11px] text-muted">
+              Trợ lý trả lời dựa trên tài liệu đã nạp — hãy kiểm chứng thông tin quan trọng.
+            </p>
           </div>
         </div>
       </main>
@@ -305,20 +454,20 @@ export default function Chat() {
           <>
             <div className="fixed inset-0 z-30" onClick={() => setMenu(null)} />
             <div
-              className="fixed z-40 w-40 overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-lg"
+              className="fixed z-40 w-40 overflow-hidden rounded-xl border border-line bg-paper py-1 shadow-lg"
               style={{ top: menu.y + 4, left: Math.max(8, menu.x - 160) }}
             >
               <button
                 onClick={() => { togglePin(c._id, !!c.pinned); setMenu(null); }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-paper"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-brand-soft"
               >{c.pinned ? "📌 Bỏ ghim" : "📍 Ghim"}</button>
               <button
                 onClick={() => { startRename(c); setMenu(null); }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-paper"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-brand-soft"
               >✏️ Đổi tên</button>
               <button
                 onClick={() => { removeConversation(c._id); setMenu(null); }}
-                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-paper"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-500 hover:bg-brand-soft"
               >✕ Xóa</button>
             </div>
           </>
