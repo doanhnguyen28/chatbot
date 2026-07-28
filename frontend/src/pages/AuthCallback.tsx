@@ -1,10 +1,12 @@
 import Cookies from "js-cookie";
 import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLanguage } from "../context/LanguageContext";
 
 export default function AuthCallback() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const { t } = useLanguage();
 
   useEffect(() => {
     const token = params.get("token");
@@ -16,5 +18,5 @@ export default function AuthCallback() {
     }
   }, []);
 
-  return <div className="grid h-screen place-items-center text-muted">Đang đăng nhập…</div>;
+  return <div className="grid h-screen place-items-center text-muted">{t.loggingIn}</div>;
 }

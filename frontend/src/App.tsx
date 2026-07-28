@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
+import { useLanguage } from "./context/LanguageContext";
 import AuthCallback from "./pages/AuthCallback";
 import Chat from "./pages/Chat";
 import Documents from "./pages/Documents";
@@ -8,7 +9,8 @@ import Register from "./pages/Register";
 
 function Protected({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
-  if (loading) return <div className="grid h-screen place-items-center text-muted">Đang tải…</div>;
+  const { t } = useLanguage();
+  if (loading) return <div className="grid h-screen place-items-center text-muted">{t.loading}</div>;
   return user ? <>{children}</> : <Navigate to="/login" replace />;
 }
 

@@ -3,14 +3,17 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { useTheme } from "../context/ThemeContext";
 import { api } from "../lib/api";
 import { getSocket } from "../lib/socket";
 import type { Conversation, Doc, Message } from "../lib/types";
+import type { Translations } from "../i18n";
 
 export default function Chat() {
   const { user, logout } = useAuth();
   const { theme, toggle } = useTheme();
+  const { locale, setLocale, t } = useLanguage();
   // Hội thoại đang mở lấy từ URL: "/" = chat mới, "/c/<id>" = mở hội thoại đó
   const { id: routeId } = useParams();
   const navigate = useNavigate();
@@ -37,6 +40,12 @@ export default function Chat() {
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const skipLoadRef = useRef<string | null>(null);
+
+  // Ánh xạ progress key từ backend sang chuỗi hiển thị theo ngôn ngữ
+  const translateProgress = (stage: string): string => {
+    const key = `progress_${stage}` as keyof Translations;
+    return (t as any)[key] || stage;
+  };
 
   // ----- Danh sách hội thoại (KHÔNG tự mở hội thoại cũ — vào trang là màn hình chat mới) -----
   useEffect(() => {
@@ -126,7 +135,7 @@ export default function Chat() {
       await api.post("/documents", form);
       loadAttachedDocs(convId);
     } catch (err: any) {
-      alert(err.response?.data?.message || "Đính kèm tài liệu thất bại");
+      alert(err.response?.data?.message || t.attachFailed);
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -237,12 +246,12 @@ export default function Chat() {
           <button
             onClick={() => setSidebarOpen(false)}
             className="rounded-lg p-2 text-muted hover:bg-brand-soft"
-            title="Ẩn thanh bên"
+            title={t.hideSidebar}
           >☰</button>
           <button
             onClick={newChat}
             className="rounded-lg p-2 text-muted hover:bg-brand-soft"
-            title="Hội thoại mới"
+            title={t.newChat}
           >✚</button>
         </div>
 
@@ -251,7 +260,7 @@ export default function Chat() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm hội thoại…"
+            placeholder={t.searchConversation}
             className="w-full rounded-lg border border-line bg-paper px-3 py-1.5 text-sm placeholder:text-muted focus:outline-none focus:ring-1 focus:ring-brand/40"
           />
         </div>
@@ -259,7 +268,7 @@ export default function Chat() {
         <nav className="chat-scroll flex-1 space-y-0.5 overflow-y-auto px-2">
           {filtered.length === 0 && (
             <p className="px-3 py-4 text-center text-xs text-muted">
-              {search ? "Không tìm thấy hội thoại" : "Chưa có hội thoại nào"}
+              {search ? t.noConversationsFound : t.noConversations}
             </p>
           )}
           {filtered.map((c) => (
@@ -270,7 +279,7 @@ export default function Chat() {
               }`}
               onClick={() => renamingId !== c._id && openConversation(c._id)}
             >
-              {c.pinned && <span className="shrink-0 text-[11px]" title="Đã ghim">📌</span>}
+              {c.pinned && <span className="shrink-0 text-[11px]" title={t.pinned}>📌</span>}
               {renamingId === c._id ? (
                 <input
                   autoFocus
@@ -296,7 +305,7 @@ export default function Chat() {
                 className={`shrink-0 rounded px-1 text-muted hover:text-ink ${
                   menu?.id === c._id ? "block" : "hidden group-hover:block"
                 }`}
-                title="Tùy chọn"
+                title={t.options}
               >⋯</button>
             </div>
           ))}
@@ -314,7 +323,7 @@ export default function Chat() {
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">{user?.name}</span>
               <span className="block truncate text-xs text-muted">
-                {user?.role === "admin" ? "Quản trị viên" : "Người dùng"}
+                {user?.role === "admin" ? t.adminRole : t.userRole}
               </span>
             </span>
           </button>
@@ -325,19 +334,36 @@ export default function Chat() {
               <div className="absolute bottom-14 left-2 right-2 z-40 overflow-hidden rounded-xl border border-line bg-paper py-1 shadow-lg">
                 <p className="truncate px-3 py-2 text-xs text-muted">{user?.email}</p>
                 <Link to="/documents" className="block px-3 py-2 text-sm hover:bg-brand-soft">
-                  📄 Quản lý tài liệu
+                  {t.manageDocuments}
                 </Link>
                 <button
                   onClick={() => { toggle(); setUserMenu(false); }}
                   className="block w-full px-3 py-2 text-left text-sm hover:bg-brand-soft"
                 >
-                  {theme === "dark" ? "☀️ Giao diện sáng" : "🌙 Giao diện tối"}
+                  {theme === "dark" ? t.lightTheme : t.darkTheme}
                 </button>
+                <div className="px-3 py-2">
+                  <p className="text-xs font-medium text-muted">🌐 {t.language}</p>
+                  <div className="mt-1 space-y-0.5">
+                    <button
+                      onClick={() => { setLocale("vi"); setUserMenu(false); }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-brand-soft ${locale === "vi" ? "font-medium text-brand" : ""}`}
+                    >
+                      {locale === "vi" ? "✓" : "\u2003"} Tiếng Việt
+                    </button>
+                    <button
+                      onClick={() => { setLocale("en"); setUserMenu(false); }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-brand-soft ${locale === "en" ? "font-medium text-brand" : ""}`}
+                    >
+                      {locale === "en" ? "✓" : "\u2003"} English
+                    </button>
+                  </div>
+                </div>
                 <button
                   onClick={logout}
                   className="block w-full px-3 py-2 text-left text-sm text-red-500 hover:bg-brand-soft"
                 >
-                  Đăng xuất
+                  {t.logout}
                 </button>
               </div>
             </>
@@ -354,16 +380,16 @@ export default function Chat() {
               <button
                 onClick={() => setSidebarOpen(true)}
                 className="rounded-lg p-2 text-muted hover:bg-brand-soft"
-                title="Hiện thanh bên"
+                title={t.showSidebar}
               >☰</button>
               <button
                 onClick={newChat}
                 className="rounded-lg p-2 text-muted hover:bg-brand-soft"
-                title="Hội thoại mới"
+                title={t.newChat}
               >✚</button>
             </>
           )}
-          <h1 className="truncate text-sm font-medium">{activeConv?.title || "Trợ lý tài liệu"}</h1>
+          <h1 className="truncate text-sm font-medium">{activeConv?.title || t.docAssistant}</h1>
         </header>
 
         {/* Danh sách tin nhắn */}
@@ -371,9 +397,9 @@ export default function Chat() {
           {messages.length === 0 && !typing ? (
             <div className="grid h-full place-items-center px-6 text-center">
               <div>
-                <p className="text-2xl font-semibold">Tôi có thể giúp gì cho bạn?</p>
+                <p className="text-2xl font-semibold">{t.welcomeTitle}</p>
                 <p className="mt-2 text-sm text-muted">
-                  Hỏi bất cứ điều gì về tài liệu, hoặc đính kèm một file để bắt đầu.
+                  {t.welcomeSubtitle}
                 </p>
               </div>
             </div>
@@ -409,7 +435,7 @@ export default function Chat() {
                     ✦
                   </span>
                   <div className="flex items-center gap-2 pt-1.5">
-                    {progress && <span className="animate-pulse text-sm text-muted">{progress}</span>}
+                    {progress && <span className="animate-pulse text-sm text-muted">{translateProgress(progress)}</span>}
                     <span className="flex items-center gap-1">
                       <span className="dot h-2 w-2 rounded-full bg-muted" />
                       <span className="dot h-2 w-2 rounded-full bg-muted" />
@@ -447,8 +473,8 @@ export default function Chat() {
                 className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted"
               >
                 📎 {d.fileName}
-                {(d.status === "processing" || d.status === "uploaded") && " (đang xử lý…)"}
-                {d.status === "failed" && " (lỗi)"}
+                {(d.status === "processing" || d.status === "uploaded") && ` (${t.processing})`}
+                {d.status === "failed" && ` (${t.error})`}
               </span>
             ))}
           </div>
@@ -469,7 +495,7 @@ export default function Chat() {
                 onClick={() => fileRef.current?.click()}
                 disabled={uploading}
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-muted hover:bg-brand-soft disabled:opacity-40"
-                title="Đính kèm tài liệu"
+                title={t.attachDocument}
               >
                 {uploading ? "…" : "📎"}
               </button>
@@ -477,7 +503,7 @@ export default function Chat() {
                 ref={taRef}
                 rows={1}
                 value={input}
-                placeholder="Nhắn tin cho trợ lý…"
+                placeholder={t.chatPlaceholder}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -491,13 +517,13 @@ export default function Chat() {
                 onClick={() => send()}
                 disabled={!input.trim()}
                 className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-brand-fg hover:bg-brand-dark disabled:opacity-30"
-                title="Gửi"
+                title={t.send}
               >
                 ↑
               </button>
             </div>
             <p className="mt-2 text-center text-[11px] text-muted">
-              Trợ lý trả lời dựa trên tài liệu đã nạp — hãy kiểm chứng thông tin quan trọng.
+              {t.chatDisclaimer}
             </p>
           </div>
         </div>
@@ -517,15 +543,15 @@ export default function Chat() {
               <button
                 onClick={() => { togglePin(c._id, !!c.pinned); setMenu(null); }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-brand-soft"
-              >{c.pinned ? "📌 Bỏ ghim" : "📍 Ghim"}</button>
+              >{c.pinned ? t.unpin : t.pin}</button>
               <button
                 onClick={() => { startRename(c); setMenu(null); }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-brand-soft"
-              >✏️ Đổi tên</button>
+              >{t.rename}</button>
               <button
                 onClick={() => { removeConversation(c._id); setMenu(null); }}
                 className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-500 hover:bg-brand-soft"
-              >✕ Xóa</button>
+              >{t.deleteConversation}</button>
             </div>
           </>
         );
