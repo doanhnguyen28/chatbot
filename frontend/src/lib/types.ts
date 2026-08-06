@@ -35,6 +35,18 @@ export interface Doc {
   status: "uploaded" | "processing" | "indexed" | "failed";
   chunkCount: number;
   scope: "global" | "private";
+  kind?: "knowledge" | "template" | "generated";
   conversationId?: string;
+  createdAt: string;
+}
+
+export interface Proposal {
+  _id: string;
+  fileName: string;
+  status: "processing" | "done" | "failed";
+  requirements?: string;
+  templateDocId?: string;
+  resultFileName?: string;
+  error?: string;
   createdAt: string;
 }

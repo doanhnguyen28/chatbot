@@ -21,12 +21,20 @@ router.post("/", upload.single("file"), async (req, res) => {
   if (!ALLOWED.includes(ext))
     return res.status(StatusCodes.UNSUPPORTED_MEDIA_TYPE).json({ message: `Chỉ hỗ trợ: ${ALLOWED.join(", ")}` });
 
+  const kind = req.body.kind === "template" ? "template" : "knowledge";
   const isAdmin = req.user.role === "admin";
-  const conversationId = isAdmin ? undefined : req.body.conversationId;
-  if (!isAdmin && !conversationId) {
+
+  // Template: chỉ nhận .docx (dựng lại được theo style)
+  if (kind === "template" && ext !== ".docx") {
+    return res.status(StatusCodes.UNSUPPORTED_MEDIA_TYPE).json({ message: "Mẫu proposal phải là file .docx" });
+  }
+
+  // knowledge: user thường phải gắn hội thoại; template: gắn theo user (không cần hội thoại)
+  const conversationId = kind === "knowledge" && !isAdmin ? req.body.conversationId : undefined;
+  if (kind === "knowledge" && !isAdmin && !conversationId) {
     return res.status(StatusCodes.BAD_REQUEST).json({ message: "Cần chọn cuộc hội thoại để đính kèm tài liệu" });
   }
-  const scope = isAdmin ? "global" : "private";
+  const scope = kind === "template" ? "private" : (isAdmin ? "global" : "private");
 
   const fileName = Buffer.from(req.file.originalname, "latin1").toString("utf8");
   const objectKey = `${req.user.sub}/${crypto.randomUUID()}${ext}`;
@@ -44,9 +52,10 @@ router.post("/", upload.single("file"), async (req, res) => {
     status: "processing",
     scope,
     conversationId,
+    kind,
   });
 
-  // Giao việc cho Document Processor qua RabbitMQ
+  // Giao việc cho Document Processor qua RabbitMQ (nó tự phân nhánh theo kind)
   publishProcessJob({
     docId: doc.id,
     objectKey,
@@ -54,15 +63,17 @@ router.post("/", upload.single("file"), async (req, res) => {
     userId: req.user.sub,
     scope,
     conversationId,
+    kind,
   });
 
   res.status(StatusCodes.CREATED).json(doc);
 });
 
-// GET /api/documents — liệt kê (lọc theo conversationId nếu có, dùng cho khung chat)
+// GET /api/documents — liệt kê (lọc theo conversationId / kind nếu có)
 router.get("/", async (req, res) => {
   const query = { userId: req.user.sub };
   if (req.query.conversationId) query.conversationId = req.query.conversationId;
+  if (req.query.kind) query.kind = req.query.kind;
   const docs = await Document.find(query).sort({ createdAt: -1 });
   res.json(docs);
 });

@@ -16,3 +16,8 @@ WEAVIATE_COLLECTION = "DocumentChunk"
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "distiluse-base-multilingual-cased-v2")
 CHUNK_SIZE = 500          # số ký tự mục tiêu mỗi chunk
 CHUNK_OVERLAP = 80
+
+# LLM để viết nội dung proposal
+LLM_MODEL = os.getenv("LLM_MODEL", "deepseek/deepseek-v4-pro")
+# Số chunk kiến thức global lấy về làm căn cứ khi sinh proposal
+PROPOSAL_TOP_K = 30

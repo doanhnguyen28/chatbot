@@ -11,4 +11,5 @@ python-docx==1.1.2
 underthesea==6.8.4
 pytesseract==0.3.13
 Pillow==10.4.0
+litellm
 torch --index-url https://download.pytorch.org/whl/cpu

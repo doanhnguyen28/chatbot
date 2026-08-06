@@ -336,6 +336,9 @@ export default function Chat() {
                 <Link to="/documents" className="block px-3 py-2 text-sm hover:bg-brand-soft">
                   {t.manageDocuments}
                 </Link>
+                <Link to="/proposals" className="block px-3 py-2 text-sm hover:bg-brand-soft">
+                  📝 Tạo Proposal
+                </Link>
                 <button
                   onClick={() => { toggle(); setUserMenu(false); }}
                   className="block w-full px-3 py-2 text-left text-sm hover:bg-brand-soft"
