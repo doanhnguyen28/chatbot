@@ -16,14 +16,19 @@ export default function Documents() {
   const [error, setError] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const statusLabel: Record<Doc["status"], { text: string; cls: string }> = {
+  const statusLabel: Record<string, { text: string; cls: string }> = {
     uploaded: { text: t.statusUploaded, cls: "bg-gray-100 text-gray-600" },
     processing: { text: t.statusProcessing, cls: "bg-amber-100 text-amber-700" },
     indexed: { text: t.statusIndexed, cls: "bg-brand-soft text-brand-dark" },
     failed: { text: t.statusFailed, cls: "bg-red-100 text-red-700" },
   };
+  const statusOf = (s: string) => statusLabel[s] ?? { text: s, cls: "bg-gray-100 text-gray-600" };
 
-  const load = () => api.get<Doc[]>("/documents").then((r) => setDocs(r.data));
+  // Trang này chỉ quản lý tài liệu kiến thức; template & proposal đã sinh có trang riêng
+  const load = () =>
+    api
+      .get<Doc[]>("/documents")
+      .then((r) => setDocs(r.data.filter((d) => d.kind !== "template" && d.kind !== "generated")));
 
   useEffect(() => {
     load();
@@ -100,8 +105,8 @@ export default function Documents() {
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-3">
-              <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusLabel[d.status].cls}`}>
-                {statusLabel[d.status].text}
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusOf(d.status).cls}`}>
+                {statusOf(d.status).text}
               </span>
               <button onClick={() => remove(d._id)} className="text-sm text-muted hover:text-red-600">{t.deleteDoc}</button>
             </div>

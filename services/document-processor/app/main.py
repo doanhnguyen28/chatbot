@@ -144,6 +144,11 @@ def handle_message(ch, method, _props, body):
 
 def main():
     params = pika.URLParameters(config.RABBITMQ_URL)
+    # Sinh proposal / index tài liệu là việc nặng, chặn vòng lặp nhiều phút.
+    # Tắt heartbeat để RabbitMQ không cắt kết nối trong lúc worker đang bận
+    # (nếu không -> StreamLostError -> job bị giao lại -> crash vòng lặp).
+    params.heartbeat = 0
+    params.blocked_connection_timeout = 600
     connection = pika.BlockingConnection(params)
     channel = connection.channel()
     channel.queue_declare(queue=config.PROCESS_QUEUE, durable=True)

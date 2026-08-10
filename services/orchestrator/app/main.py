@@ -84,6 +84,10 @@ def handle_question(ch, method, _props, body):
 
 def main():
     params = pika.URLParameters(config.RABBITMQ_URL)
+    # Trả lời một câu hỏi có thể mất vài chục giây (nhiều agent + LLM). Tắt heartbeat
+    # để RabbitMQ không cắt kết nối trong lúc đang xử lý -> tránh StreamLostError.
+    params.heartbeat = 0
+    params.blocked_connection_timeout = 600
     connection = pika.BlockingConnection(params)
     channel = connection.channel()
     channel.queue_declare(queue=config.QUESTIONS_QUEUE, durable=True)
